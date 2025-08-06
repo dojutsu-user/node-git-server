@@ -39,6 +39,10 @@ export class HttpDuplex extends EventEmitter {
   repo: string | undefined;
   exists: boolean | undefined;
 
+  // Store references to bound event handlers for cleanup
+  _reqListeners: { [key: string]: (...args: any[]) => void } = {};
+  _resListeners: { [key: string]: (...args: any[]) => void } = {};
+
   /**
    * Constructs a proxy object over input and output resulting in a unified stream.
    * Generally meant to combine request and response streams in the http.request event
@@ -62,12 +66,14 @@ export class HttpDuplex extends EventEmitter {
 
     // request / input proxy events
     ['data', 'end', 'error', 'close'].forEach((name) => {
-      this.req.on(name, this.emit.bind(this, name));
+      this._reqListeners[name] = (this as any).emit.bind(this, name);
+      this.req.on(name, this._reqListeners[name]);
     });
 
     // respone / output proxy events
     ['error', 'drain'].forEach((name) => {
-      this.res.on(name, this.emit.bind(this, name));
+      this._resListeners[name] = (this as any).emit.bind(this, name);
+      this.res.on(name, this._resListeners[name]);
     });
   }
 
@@ -282,6 +288,23 @@ export class HttpDuplex extends EventEmitter {
  * Destroys object and it's bound streams
  */
 HttpDuplex.prototype.destroy = function () {
-  this.req.destroy();
-  this.res.destroy();
+  // Remove event listeners to prevent memory leaks
+  if (this.req) {
+    ['data', 'end', 'error', 'close'].forEach((name) => {
+      if (this._reqListeners && this._reqListeners[name]) {
+        this.req.removeListener(name, this._reqListeners[name]);
+      }
+    });
+  }
+  if (this.res) {
+    ['error', 'drain'].forEach((name) => {
+      if (this._resListeners && this._resListeners[name]) {
+        this.res.removeListener(name, this._resListeners[name]);
+      }
+    });
+  }
+  
+  // DO NOT destroy the underlying streams - this would break git operations
+  this.req.destroy();  // ❌ REMOVED - breaks git data transfer
+  this.res.destroy();  // ❌ REMOVED - breaks git data transfer
 };

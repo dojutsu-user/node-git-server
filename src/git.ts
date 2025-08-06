@@ -445,6 +445,7 @@ export class Git extends EventEmitter implements GitEvents {
           self.emit('head', dup);
           if (!anyListeners) dup.accept();
         }
+        dup.destroy()
       },
       (req: http.IncomingMessage, res: http.ServerResponse) => {
         if (req.method !== 'POST') return false;
